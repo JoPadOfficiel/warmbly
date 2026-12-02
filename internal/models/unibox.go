@@ -49,6 +49,18 @@ type EmailMessage struct { // used for sending to the user
 	// BodyPlain holds only the preview snippet. Clients show a notice instead
 	// of presenting a partial message as the whole thing.
 	BodyTruncated bool `json:"body_truncated"`
+
+	// SenderVerification is optional read-only metadata populated when this
+	// inbound message is an anti-spam sender-verification challenge (e.g.
+	// Mailinblack, Altospam), so Unibox can show the sender a manual link.
+	SenderVerification *SenderVerification `json:"sender_verification,omitempty"`
+}
+
+// SenderVerification describes an anti-spam challenge-response notice asking
+// the sender to verify they are human before their message is delivered.
+type SenderVerification struct {
+	Provider string `json:"provider,omitempty"`
+	URL      string `json:"url,omitempty"`
 }
 
 // ForwardedMessage is a stored message as a forward carries it: the envelope

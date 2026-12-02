@@ -25,6 +25,7 @@ func TestRecordedIntentFollowsTheVerdict(t *testing.T) {
 		{replyclassify.Result{Class: replyclassify.ClassNeutral, Source: replyclassify.SourceModel}, models.ReplyIntentNeutral, true},
 		{replyclassify.Result{Class: replyclassify.ClassOutOfOffice, Source: replyclassify.SourceHeader}, models.ReplyIntentOutOfOffice, true},
 		{replyclassify.Result{Class: replyclassify.ClassAutoReply, Source: replyclassify.SourceHeader}, models.ReplyIntentAutomated, true},
+		{replyclassify.Result{Class: replyclassify.ClassSenderVerification, Source: replyclassify.SourceHeader}, models.ReplyIntentAutomated, true},
 		// The tagger was unsure: neutral, never the keyword list's guess.
 		{replyclassify.Result{Class: replyclassify.ClassUnknown, Source: replyclassify.SourceModel}, models.ReplyIntentNeutral, true},
 		{replyclassify.Result{Class: replyclassify.ClassUnknown}, "", false},
@@ -137,5 +138,58 @@ func TestProcessIncomingReplyRecordsTheTaggerVerdictEverywhere(t *testing.T) {
 				t.Errorf("webhook intent = %v, want %q", reply["intent"], tc.wantIntent)
 			}
 		})
+	}
+}
+
+func TestProcessIncomingReplySenderVerificationIsAutomatedAndExposesLink(t *testing.T) {
+	orgID, accountID, contactID := uuid.New(), uuid.New(), uuid.New()
+	lead := "lead" + "@" + "prospect.test"
+	account := &models.Email{ID: accountID, OrganizationID: &orgID, Email: "sender" + "@" + "warmbly.test"}
+	service, progress := newIncomingReplyService(account, &models.Contact{ID: contactID, Email: lead}, contactID)
+	service.repo = &optOutAdvancedRepo{incomingReplyAdvancedRepo: progress.advanced}
+	service.contactRepo = &optOutContactRepo{incomingReplyContactRepo: service.contactRepo.(incomingReplyContactRepo)}
+	events := &capturedEvents{}
+	service.dispatcher = events
+
+	xerr := service.ProcessIncomingReply(context.Background(), accountID, &models.EmailMessageStoreData{
+		ID:        uuid.New(),
+		EmailID:   accountID,
+		MessageID: "<mib-1" + "@" + "mailinblack.com>",
+		Folder:    models.FolderInbox,
+		Flags:     []string{"hdr:x-mailinblack=invitation", "hdr:auto-submitted=auto-replied"},
+		FromAddr:  []string{"Mailinblack <antispam@mailinblack.com>"},
+		ToAddr:    []string{account.Email},
+		InReplyTo: []string{"<step-1" + "@" + "warmbly.test>"},
+		Subject:   "Demande d'authentification",
+		Snippet:   "Votre email est en attente.",
+		BodyText:  "Votre email est en attente. Cliquez pour prouver que vous êtes humain : https://protect.mailinblack.com/invitation?token=abc123",
+	})
+	if xerr != nil {
+		t.Fatal(xerr)
+	}
+	if progress.replied != 0 {
+		t.Errorf("RecordEmailReplied called %d times, want 0 (sender_verification must not count as a human reply)", progress.replied)
+	}
+	if progress.class != replyclassify.ClassSenderVerification {
+		t.Errorf("reply_class = %q, want %q", progress.class, replyclassify.ClassSenderVerification)
+	}
+	reply := events.data[models.WebhookEventCampaignReplyReceived]
+	if reply == nil {
+		t.Fatal("no campaign.reply_received event")
+	}
+	if reply["intent"] != string(models.ReplyIntentAutomated) {
+		t.Errorf("webhook intent = %v, want %q", reply["intent"], models.ReplyIntentAutomated)
+	}
+	if reply["reply_class"] != replyclassify.ClassSenderVerification {
+		t.Errorf("webhook reply_class = %v, want %q", reply["reply_class"], replyclassify.ClassSenderVerification)
+	}
+	if reply["verification_provider"] != replyclassify.VerificationProviderMailinblack {
+		t.Errorf("webhook verification_provider = %v, want %q", reply["verification_provider"], replyclassify.VerificationProviderMailinblack)
+	}
+	if reply["verification_url"] != "https://protect.mailinblack.com/invitation?token=abc123" {
+		t.Errorf("webhook verification_url = %v", reply["verification_url"])
+	}
+	if events.data[models.WebhookEventInboxReplyReceived] != nil {
+		t.Errorf("inbox.reply_received should not fire for automated sender_verification")
 	}
 }

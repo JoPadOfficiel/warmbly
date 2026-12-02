@@ -22,7 +22,7 @@ export type BranchField =
     // Reply-classification routes. The contact's most-recent inbound reply was
     // classified (see internal/app/replyclassify) and stored on
     // campaign_contact_progress.reply_class. Operator is "ever" (no value).
-    // reply_automated == reply_class is auto_reply OR out_of_office.
+    // reply_automated == reply_class is auto_reply, out_of_office, OR sender_verification.
     | "reply_positive"
     | "reply_negative"
     | "reply_neutral"

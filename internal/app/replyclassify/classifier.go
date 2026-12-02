@@ -29,16 +29,17 @@ import (
 
 // Reply class enum. These exact strings are the shared contract: they are stored
 // on campaign_contact_progress.reply_class and matched by the reply_* branch
-// conditions in the campaign editor. Keep in sync with migration 000027's CHECK
-// constraint and the frontend.
+// conditions in the campaign editor. Keep in sync with migrations 000027 and
+// 000426's CHECK constraint and the frontend.
 const (
-	ClassPositive    = "positive"
-	ClassNegative    = "negative"
-	ClassNeutral     = "neutral"
-	ClassAutoReply   = "auto_reply"
-	ClassOutOfOffice = "out_of_office"
-	ClassUnsubscribe = "unsubscribe"
-	ClassUnknown     = "unknown"
+	ClassPositive           = "positive"
+	ClassNegative           = "negative"
+	ClassNeutral            = "neutral"
+	ClassAutoReply          = "auto_reply"
+	ClassOutOfOffice        = "out_of_office"
+	ClassSenderVerification = "sender_verification"
+	ClassUnsubscribe        = "unsubscribe"
+	ClassUnknown            = "unknown"
 )
 
 // Source enum: which layer produced the verdict. Stored in
@@ -51,11 +52,14 @@ const (
 
 // Input is the minimal projection of an inbound reply the classifier needs.
 // Headers is the raw header map (canonical or lower-cased keys both tolerated);
-// Subject and BodyText are best-effort plain text (snippet is fine).
+// Subject and BodyText are best-effort plain text (snippet is fine). BodyHTML
+// is optional and read only for extracting a human-review verification link
+// when plain text omits the anchor href.
 type Input struct {
 	Headers  map[string][]string
 	Subject  string
 	BodyText string
+	BodyHTML string
 	// OrganizationID and MessageID identify the stored message, so the typed
 	// model layer can reuse a verdict the inbox tagger already paid for.
 	// Optional; the offline layers never read them.
@@ -67,11 +71,15 @@ type Input struct {
 }
 
 // Result is the classifier verdict. Confidence is in [0,1]. Source names the
-// layer that decided.
+// layer that decided. VerificationURL and VerificationProvider are optional
+// read-only metadata populated only for ClassSenderVerification so Unibox and
+// webhooks can surface a human-review link.
 type Result struct {
-	Class      string
-	Confidence float64
-	Source     string
+	Class                string
+	Confidence           float64
+	Source               string
+	VerificationURL      string
+	VerificationProvider string
 }
 
 // Classify runs the layered pipeline. Layers 1-2 are pure/deterministic and
@@ -172,5 +180,5 @@ func WorthModeling(in Input) bool {
 // stop_on_reply and the plain "replied" branch condition must NOT treat these as
 // a human reply.
 func IsAutomated(class string) bool {
-	return class == ClassAutoReply || class == ClassOutOfOffice
+	return class == ClassAutoReply || class == ClassOutOfOffice || class == ClassSenderVerification
 }

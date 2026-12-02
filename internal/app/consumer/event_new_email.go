@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/warmbly/warmbly/internal/app/advanced"
 	"github.com/warmbly/warmbly/internal/app/inboxtag"
+	"github.com/warmbly/warmbly/internal/app/replyclassify"
 	"github.com/warmbly/warmbly/internal/config"
 	"github.com/warmbly/warmbly/internal/errx"
 	"github.com/warmbly/warmbly/internal/infrastructure/pubsub"
@@ -137,13 +138,7 @@ func (s *JobsService) ingestNewEmail(ctx context.Context, e *models.JobEventNewE
 		if s.AdvancedService != nil && inbox.OrgID != "" {
 			if orgID, perr := uuid.Parse(inbox.OrgID); perr == nil {
 				finish = arrivaldiag.Begin(ctx, arrivaldiag.Webhook)
-				s.AdvancedService.EmitCampaignEvent(ctx, orgID, models.WebhookEventInboxEmailReceived, map[string]any{
-					"email_account_id": inbox.EmailAccountID,
-					"message_id":       inbox.MessageID,
-					"thread_id":        inbox.ThreadID,
-					"subject":          inbox.Subject,
-					"from":             inbox.From,
-				})
+				s.AdvancedService.EmitCampaignEvent(ctx, orgID, models.WebhookEventInboxEmailReceived, inboxEmailReceivedPayload(inbox, e.Message))
 				finish()
 			}
 		}
@@ -223,6 +218,45 @@ func (s *JobsService) emailInboxEvent(ctx context.Context, userID uuid.UUID, mes
 		Preview:        message.Snippet,
 		Folder:         models.NormalizeFolder(message.Folder, message.Flags),
 	}
+}
+
+// inboxEmailReceivedPayload builds the webhook body for inbox.email_received.
+// When an inbound arrival is a deterministic sender-verification challenge,
+// optional read-only metadata is attached so operators/integrations can show a
+// manual verification link without misclassifying it as a human reply.
+func inboxEmailReceivedPayload(inbox *pubsub.EmailInboxEvent, msg *models.EmailMessageStoreData) map[string]any {
+	data := map[string]any{
+		"email_account_id": inbox.EmailAccountID,
+		"message_id":       inbox.MessageID,
+		"thread_id":        inbox.ThreadID,
+		"subject":          inbox.Subject,
+		"from":             inbox.From,
+	}
+	if msg == nil || !msg.MayBeInbound() {
+		return data
+	}
+	headers := replyclassify.FlagHeaders(msg.Flags)
+	if len(msg.FromAddr) > 0 {
+		headers["From"] = msg.FromAddr
+	}
+	body := msg.BodyText
+	if strings.TrimSpace(body) == "" {
+		body = msg.Snippet
+	}
+	if sv, ok := replyclassify.DetectSenderVerification(replyclassify.Input{
+		Headers:  headers,
+		Subject:  msg.Subject,
+		BodyText: body,
+	}); ok {
+		data["classification"] = replyclassify.ClassSenderVerification
+		if sv.Provider != "" {
+			data["verification_provider"] = sv.Provider
+		}
+		if sv.URL != "" {
+			data["verification_url"] = sv.URL
+		}
+	}
+	return data
 }
 
 // extractHeaderValue extracts a custom header value from the email message

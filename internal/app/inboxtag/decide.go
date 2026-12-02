@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/warmbly/warmbly/internal/app/replyclassify"
 	"github.com/warmbly/warmbly/internal/models"
 )
 
@@ -27,6 +28,11 @@ type Facts struct {
 	//
 	// These deterministic signals are authoritative in a way the body is not.
 	DeterministicKind string
+
+	// VerificationURL and VerificationProvider carry optional read-only
+	// human-review metadata extracted from a sender-verification challenge.
+	VerificationURL      string
+	VerificationProvider string
 }
 
 // Decision is the whole output: what code concluded, and enough of the raw
@@ -79,6 +85,12 @@ type Decision struct {
 	// KeepInInbox is automated mail a check matched, the built-in one or a
 	// workspace question asked of automated mail, so it stays in the inbox.
 	KeepInInbox bool
+
+	// VerificationURL and VerificationProvider are optional read-only metadata
+	// for KindSenderVerification, surfaced to Unibox / webhooks so an operator
+	// can verify manually.
+	VerificationURL      string
+	VerificationProvider string
 }
 
 // Automated reports a trusted verdict that no person wrote this message. An
@@ -214,6 +226,11 @@ func DecideWith(answers map[string]Answer, facts Facts, custom []models.InboxTag
 		d.Scores[id] = clamp(a.Score/float64(levels-1), 0, 1)
 	}
 
+	if d.Kind == KindSenderVerification {
+		d.VerificationURL = replyclassify.SanitizeVerificationURL(facts.VerificationURL)
+		d.VerificationProvider = facts.VerificationProvider
+	}
+
 	d.Relevance = relevance(d)
 	d.Priority = bucket(float64(d.Relevance))
 	d.Labels = labelsFor(d)
@@ -235,7 +252,7 @@ func relevance(d Decision) int {
 	switch d.Kind {
 	case KindBounceHard, KindBounceSoft:
 		total += Weights["bounce"]
-	case KindAutoReplyOOO, KindAutoReplyTicket:
+	case KindAutoReplyOOO, KindAutoReplyTicket, KindSenderVerification:
 		total += Weights["auto_reply"]
 	}
 

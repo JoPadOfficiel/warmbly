@@ -750,6 +750,15 @@ var InboundClassificationHeaders = []string{
 	// List mail (newsletters, notifications): never a person answering us.
 	"List-Unsubscribe",
 	"List-Id",
+	// Anti-spam challenge-response gateways (Mailinblack, Altospam, Boxbe, etc.)
+	// that hold outreach until the sender completes a one-time verification.
+	"X-Mailinblack",
+	"X-Mailinblack-Id",
+	"X-Altospam",
+	"X-Boxbe-Notice",
+	"X-SpamArrest",
+	"X-Challenge-Response",
+	"X-TMDA",
 }
 
 // ContactsWithoutEmail lets a contact be created with a social handle and no email. It stays off until every

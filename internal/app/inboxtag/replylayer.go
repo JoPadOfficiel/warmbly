@@ -22,6 +22,8 @@ func ReplyClassFor(kind, intent string) string {
 		return replyclassify.ClassOutOfOffice
 	case KindAutoReplyTicket:
 		return replyclassify.ClassAutoReply
+	case KindSenderVerification:
+		return replyclassify.ClassSenderVerification
 	case KindHumanReply:
 	default:
 		return replyclassify.ClassUnknown

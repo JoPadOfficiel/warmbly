@@ -22,7 +22,7 @@ var branchConditionFields = map[string]bool{
 	"not_replied": true,
 	// Reply-classification branches (operator "ever", no Value). Read from
 	// campaign_contact_progress.reply_class. reply_automated == reply_class is
-	// auto_reply OR out_of_office. The plain "replied" field above intentionally
+	// auto_reply, out_of_office, OR sender_verification. The plain "replied" field above intentionally
 	// EXCLUDES automated replies (only a human reply stamps replied_at), so these
 	// are the only way to route on an automated reply.
 	"reply_positive":  true,
@@ -316,7 +316,7 @@ func replyClassMatches(field, class string) bool {
 	case "reply_neutral":
 		return class == "neutral"
 	case "reply_automated":
-		return class == "auto_reply" || class == "out_of_office"
+		return class == "auto_reply" || class == "out_of_office" || class == "sender_verification"
 	default:
 		return false
 	}

@@ -1199,7 +1199,7 @@ func verdictIntent(r replyclassify.Result) (models.ReplyIntentType, float64, boo
 		return models.ReplyIntentNegative, r.Confidence, true
 	case replyclassify.ClassNeutral:
 		return models.ReplyIntentNeutral, r.Confidence, true
-	case replyclassify.ClassOutOfOffice, replyclassify.ClassAutoReply:
+	case replyclassify.ClassOutOfOffice, replyclassify.ClassAutoReply, replyclassify.ClassSenderVerification:
 		intent, conf := automatedIntent(r)
 		return intent, conf, true
 	case replyclassify.ClassUnknown:
@@ -1798,6 +1798,14 @@ func (s *service) ProcessIncomingReply(ctx context.Context, emailAccountID uuid.
 		"reply_class":   verdict.Class,
 		"classified_by": verdict.Source,
 	}
+	if verdict.Class == replyclassify.ClassSenderVerification {
+		if verdict.VerificationProvider != "" {
+			metadata["verification_provider"] = verdict.VerificationProvider
+		}
+		if verdict.VerificationURL != "" {
+			metadata["verification_url"] = verdict.VerificationURL
+		}
+	}
 	if msg.ID != uuid.Nil {
 		metadata["unibox_message_id"] = msg.ID.String()
 	}
@@ -1872,6 +1880,15 @@ func (s *service) ProcessIncomingReply(ctx context.Context, emailAccountID uuid.
 	if contactID != nil {
 		payload["contact_id"] = contactID.String()
 	}
+	if verdict.Class == replyclassify.ClassSenderVerification {
+		payload["reply_class"] = replyclassify.ClassSenderVerification
+		if verdict.VerificationProvider != "" {
+			payload["verification_provider"] = verdict.VerificationProvider
+		}
+		if verdict.VerificationURL != "" {
+			payload["verification_url"] = verdict.VerificationURL
+		}
+	}
 	addTagVerdict(payload, tagged)
 	s.emit(ctx, *account.OrganizationID, models.WebhookEventCampaignReplyReceived, payload)
 	if !models.IsAutomatedIntent(intent) && s.answersWorkspaceSend(ctx, msg, *account.OrganizationID) {
@@ -1902,7 +1919,9 @@ func (s *service) ProcessIncomingReply(ctx context.Context, emailAccountID uuid.
 			// through it rather than only the vacation-worded ones.
 			cat = models.NotifInboundOOO
 			title = "Out-of-office from " + sender
-			if intent == models.ReplyIntentAutomated {
+			if verdict.Class == replyclassify.ClassSenderVerification {
+				title = "Verification requested by " + sender
+			} else if intent == models.ReplyIntentAutomated {
 				title = "Automatic reply from " + sender
 			}
 			// Say what happened to their sequence, not only that mail arrived.

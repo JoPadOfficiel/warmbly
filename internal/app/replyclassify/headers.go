@@ -33,6 +33,20 @@ func classifyHeaders(in Input) (Result, bool) {
 		return Result{Class: ClassAutoReply, Confidence: 0.95, Source: SourceHeader}, true
 	}
 
+	// --- Sender-verification challenges (Mailinblack, Altospam, etc.) ---
+	// Checked before Auto-Submitted / Precedence / no-reply so anti-spam
+	// challenge gateways keep their own automated class and human-review link
+	// instead of collapsing into generic auto_reply or out_of_office.
+	if sv, ok := DetectSenderVerification(in); ok {
+		return Result{
+			Class:                ClassSenderVerification,
+			Confidence:           0.96,
+			Source:               SourceHeader,
+			VerificationURL:      sv.URL,
+			VerificationProvider: sv.Provider,
+		}, true
+	}
+
 	// --- Out-of-office signals (most specific machine reply) ---
 	// Subject conventions providers emit for vacation autoresponders. Matched
 	// on the SUBJECT only, never the body: the subject line of an

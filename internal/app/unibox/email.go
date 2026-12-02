@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/warmbly/warmbly/internal/app/replyclassify"
 	"github.com/warmbly/warmbly/internal/errx"
 	"github.com/warmbly/warmbly/internal/models"
 	"github.com/warmbly/warmbly/internal/observability/errs"
@@ -95,7 +96,34 @@ func (s *uniboxService) getByID(ctx context.Context, orgID, id uuid.UUID, markSe
 	// the dashboard, so it is sanitized here rather than at each call site.
 	resp.BodyHTML = mailhtml.Sanitize(htmlBody)
 
+	if resp.Folder != models.FolderSent {
+		resp.SenderVerification = detectSenderVerification(&resp, htmlBody)
+	}
+
 	return &resp, nil
+}
+
+func detectSenderVerification(msg *models.EmailMessage, rawHTML string) *models.SenderVerification {
+	if msg == nil {
+		return nil
+	}
+	headers := replyclassify.FlagHeaders(msg.Flags)
+	if len(msg.From) > 0 {
+		headers["From"] = msg.From
+	}
+	sv, ok := replyclassify.DetectSenderVerification(replyclassify.Input{
+		Headers:  headers,
+		Subject:  msg.Subject,
+		BodyText: msg.BodyPlain,
+		BodyHTML: rawHTML,
+	})
+	if !ok {
+		return nil
+	}
+	return &models.SenderVerification{
+		Provider: sv.Provider,
+		URL:      sv.URL,
+	}
 }
 
 // storedBody reads a message's stored text and raw HTML. A missing blob is a

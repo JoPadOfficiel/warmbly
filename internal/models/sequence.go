@@ -317,9 +317,9 @@ type BranchCondition struct {
 	//   "reply_positive"  — reply_class is positive
 	//   "reply_negative"  — reply_class is negative
 	//   "reply_neutral"   — reply_class is neutral
-	//   "reply_automated" — reply_class is auto_reply OR out_of_office
+	//   "reply_automated" — reply_class is auto_reply, out_of_office, OR sender_verification
 	// IMPORTANT: the plain "replied"/"not_replied" fields IGNORE automated
-	// replies (auto_reply / out_of_office) — only a human reply sets replied_at,
+	// replies (auto_reply / out_of_office / sender_verification) — only a human reply sets replied_at,
 	// so a vacation autoresponder never trips "replied" or stop_on_reply. Use the
 	// reply_automated field to branch specifically on an automated reply.
 	//

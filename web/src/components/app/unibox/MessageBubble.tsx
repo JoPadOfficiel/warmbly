@@ -22,8 +22,10 @@ import {
     AlertCircleIcon,
     ChevronDownIcon,
     CornerUpLeftIcon,
+    ExternalLinkIcon,
     ForwardIcon,
     InfoIcon,
+    ShieldCheckIcon,
 } from "lucide-react";
 import EmailBody from "./EmailBody";
 import MessageDetails from "./MessageDetails";
@@ -53,6 +55,19 @@ function initials(s: string): string {
     const parts = name.split(/\s+/).filter(Boolean);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return (parts[0]?.slice(0, 2) ?? "??").toUpperCase();
+}
+
+function safeExternalVerificationURL(raw?: string): string | null {
+    if (!raw) return null;
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return parsed.toString();
+        }
+    } catch {
+        return null;
+    }
+    return null;
 }
 
 export function MessageBubble({
@@ -299,6 +314,30 @@ export function MessageBubble({
                     transition={{ duration: 0.16 }}
                     className="min-w-0"
                 >
+                    {!outbound && body.data?.sender_verification && (() => {
+                        const verificationLink = safeExternalVerificationURL(body.data.sender_verification.url);
+                        return (
+                            <div className="sm:ml-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[12px] text-amber-900">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <ShieldCheckIcon className="w-4 h-4 shrink-0 text-amber-700" />
+                                    <span>
+                                        This recipient asks you to verify your address before your email is delivered.
+                                    </span>
+                                </div>
+                                {verificationLink && (
+                                    <a
+                                        href={verificationLink}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 shrink-0 rounded border border-amber-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-amber-900 hover:bg-amber-100/60 transition-colors"
+                                    >
+                                        Verify manually
+                                        <ExternalLinkIcon className="w-3 h-3" />
+                                    </a>
+                                )}
+                            </div>
+                        );
+                    })()}
                     <EmailBody html={body.data?.body_html} plain={body.data?.body_plain} blockRemote={!outbound} />
                     {body.data?.body_truncated && (
                         <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-amber-700">

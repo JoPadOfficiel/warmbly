@@ -146,6 +146,7 @@ type Message struct {
 	ThreadID       string
 	Subject        string
 	BodyText       string
+	BodyHTML       string
 	// Snippet stands in for an empty BodyText where the out-of-office hold
 	// reads a return date, so the tagger asks about the same words.
 	Snippet  string
@@ -195,7 +196,7 @@ func (s *Service) Classify(ctx context.Context, m Message) (Decision, error) {
 	// before spending a model call.
 	ctx = typesafe.WithUsage(ctx, "inbox_tagging", m.OrganizationID.String())
 	ws := s.workspace(ctx, m.OrganizationID)
-	facts := Facts{DeterministicKind: DeterministicKind(m, ws.languages)}
+	facts := deterministicFacts(m, ws.languages)
 
 	state := BuildState(m.Subject, m.BodyText, m.PreviousMessage, m.Campaign, ws.languages...)
 	var custom []models.InboxTagQuestion
@@ -301,6 +302,10 @@ func (s *Service) isOwn(ctx context.Context, m Message) bool {
 
 // DeterministicKind maps definite offline machine signals onto the inbox taxonomy.
 func DeterministicKind(m Message, langs []string) string {
+	return deterministicFacts(m, langs).DeterministicKind
+}
+
+func deterministicFacts(m Message, langs []string) Facts {
 	headers := m.Headers
 	if len(headers["From"]) == 0 && m.FromAddr != "" {
 		headers = make(map[string][]string, len(m.Headers)+1)
@@ -309,38 +314,49 @@ func DeterministicKind(m Message, langs []string) string {
 		}
 		headers["From"] = []string{m.FromAddr}
 	}
+	body := m.BodyText
+	if strings.TrimSpace(body) == "" {
+		body = m.Snippet
+	}
 	in := replyclassify.Input{
 		Headers:   headers,
 		Subject:   m.Subject,
-		BodyText:  m.BodyText,
+		BodyText:  body,
+		BodyHTML:  m.BodyHTML,
 		Languages: langs,
 	}
 	if replyclassify.IsSystemReport(in) {
-		return KindNotification
+		return Facts{DeterministicKind: KindNotification}
 	}
 	if replyclassify.IsDeliveryFailure(in) {
 		if dsn.IsTransientNotice(m.Subject, m.BodyText) {
-			return KindBounceSoft
+			return Facts{DeterministicKind: KindBounceSoft}
 		}
-		return KindBounceHard
+		return Facts{DeterministicKind: KindBounceHard}
 	}
 	res := replyclassify.ClassifyOffline(in)
 	switch res.Class {
+	case replyclassify.ClassSenderVerification:
+		return Facts{
+			DeterministicKind:    KindSenderVerification,
+			VerificationURL:      res.VerificationURL,
+			VerificationProvider: res.VerificationProvider,
+		}
 	case replyclassify.ClassOutOfOffice:
-		return KindAutoReplyOOO
+		return Facts{DeterministicKind: KindAutoReplyOOO}
 	case replyclassify.ClassAutoReply:
 		// The header layer's auto-reply is any machine mail. Only an answer to
 		// something is an auto-reply; a no-reply alert or a list mailing is a
 		// notification.
 		if isAnswer(m) {
-			return KindAutoReplyTicket
+			return Facts{DeterministicKind: KindAutoReplyTicket}
 		}
-		return KindNotification
+		return Facts{DeterministicKind: KindNotification}
 	default:
 		// Positive, negative and neutral are lexicon guesses about a human
 		// reply, not statements about what the message is. They are exactly
 		// the judgment the model is better at, so they are not mapped.
-		return ""
+		return Facts{}
 	}
 }
 
